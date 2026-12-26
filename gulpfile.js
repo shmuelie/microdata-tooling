@@ -6,16 +6,19 @@ import sourcemaps from 'gulp-sourcemaps'
 import terser from 'gulp-terser'
 import ts from 'gulp-typescript'
 import typedoc from 'gulp-typedoc'
-import fsa from 'fs/promises'
+import fs from 'fs'
 import rewriteImports from 'gulp-rewrite-imports'
 import path from 'path'
+import { promisify } from 'util'
+
+const rimrafAsync = promisify(rimraf);
 
 /** @type {{version:string}} */
-const pj = await fsa.readFile("package.json").then(jsonString => JSON.parse(jsonString));
+const pj = JSON.parse(fs.readFileSync("package.json", "utf8"));
 const unpkgRoot = "https://unpkg.com/microdata-tooling@" + pj.version + "/dist/";
 /** @type {{[k:string]: string}} */
 const importMappings = {};
-for (const srcFile of await fsa.readdir("src/")) {
+for (const srcFile of fs.readdirSync("src/")) {
     const name = path.basename(srcFile, ".ts");
     importMappings["./" + name + ".js"] = unpkgRoot + name + ".min.js";
 }
@@ -31,7 +34,6 @@ gulp.task("docs", function () {
 });
 
 gulp.task("ts-build", function () {
-    pj.version
     const tsProject = ts.createProject("tsconfig.json");
     const result = tsProject.src().
         pipe(sourcemaps.init()).
@@ -46,7 +48,7 @@ gulp.task("ts-build", function () {
 });
 
 gulp.task("minify", function () {
-    return gulp.src("dist/*.js").
+    return gulp.src(["dist/*.js", "!dist/*.min.js"]).
         pipe(sourcemaps.init()).
         pipe(rewriteImports({
             noRequire: true,
@@ -60,8 +62,8 @@ gulp.task("minify", function () {
         pipe(gulp.dest("dist"));
 });
 
-gulp.task("clean", async function () {
-    rimraf("dist/*.*", function ()  {});
+gulp.task("clean", function () {
+    return rimrafAsync("dist/*.*");
 });
 
 gulp.task("build", gulp.series(["clean", "ts-build", "minify"]));
