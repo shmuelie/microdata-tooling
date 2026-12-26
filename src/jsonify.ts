@@ -1,4 +1,4 @@
-import {isElement,pushMany} from './utils.js'
+import {isElement, pushMany, splitTokens} from './utils.js'
 import {compareOrder} from './sort-nodes.js'
 
 export interface MicroJson {
@@ -48,32 +48,61 @@ function getTheObject(item: Element, memory: Element[] = []): MicroJsonThing {
     const result: MicroJsonThing = {
         properties: {}
     };
-    memory.push(item);
-    if (item.hasAttribute("itemtype")) {
-        result.type = (item.getAttribute("itemtype") as string).split(" ");
+    const nextMemory = [...memory, item];
+    const types = splitTokens(item.getAttribute("itemtype"));
+    if (types.length > 0) {
+        result.type = types;
     }
     if (item.hasAttribute("itemid")) {
         result.id = item.getAttribute("itemid") as string;
     }
     for (const element of thePropertiesOfAnItem(item)) {
-        const name = element.getAttribute("itemprop");
-        if (name === null) {
-            throw new Error();
+        const names = splitTokens(element.getAttribute("itemprop"));
+        if (names.length === 0) {
+            continue;
         }
         let value: string | Element | MicroJsonThing = getElementValue(element);
         if (typeof value !== "string") {
-            if (memory.indexOf(value) !== -1) {
+            if (nextMemory.indexOf(value) !== -1) {
                 value = "ERROR";
             } else {
-                value = getTheObject(value, memory);
+                value = getTheObject(value, nextMemory);
             }
         }
-        if (!(name in result.properties)) {
-            result.properties[name] = [];
+        for (const name of names) {
+            if (!Object.prototype.hasOwnProperty.call(result.properties, name)) {
+                result.properties[name] = [];
+            }
+            result.properties[name].push(value);
         }
-        result.properties[name].push(value);
     }
     return result;
+}
+
+function findElementById(root: Element, id: string): Element | null {
+    const rootNode = root.getRootNode();
+    if (typeof (rootNode as Document).getElementById === "function") {
+        return (rootNode as Document).getElementById(id);
+    }
+    const stack: Element[] = [];
+    if (rootNode.nodeType === 1) {
+        stack.push(rootNode as Element);
+    } else if ("children" in rootNode) {
+        const children = (rootNode as ParentNode).children;
+        for (let i = children.length - 1; i >= 0; i--) {
+            stack.push(children[i]);
+        }
+    }
+    while (stack.length > 0) {
+        const current = stack.pop() as Element;
+        if (current.id === id) {
+            return current;
+        }
+        for (let i = current.children.length - 1; i >= 0; i--) {
+            stack.push(current.children[i]);
+        }
+    }
+    return null;
 }
 
 /**
@@ -90,8 +119,8 @@ function thePropertiesOfAnItem(root: Element): Element[] {
     memory.push(root);
     pushMany(pending, Array.from(root.children));
     if (root.hasAttribute("itemref")) {
-        for (const refid of (root.getAttribute("itemref") as string).split(" ")) {
-            const refElmt = root.querySelector("#" + refid);
+        for (const refid of splitTokens(root.getAttribute("itemref"))) {
+            const refElmt = findElementById(root, refid);
             if (refElmt) {
                 pending.push(refElmt);
             }
@@ -102,17 +131,13 @@ function thePropertiesOfAnItem(root: Element): Element[] {
         if (memory.indexOf(current) === -1) {
             memory.push(current);
             if (!current.hasAttribute("itemscope")) {
-                pending.push.apply(pending, Array.from(current.children));
+                pushMany(pending, Array.from(current.children));
             }
             if (current.hasAttribute("itemprop")) {
-                const itemprop = current.getAttribute("itemprop");
-                if (itemprop !== null && itemprop.length > 0) {
+                if (splitTokens(current.getAttribute("itemprop")).length > 0) {
                     results.push(current);
                 }
             }
-        } else {
-            //throw new Error("Microdata Error");
-            console.log("Microdata Error", current);
         }
     }
     results.sort(compareOrder);
@@ -143,14 +168,14 @@ function getElementValue(element: Element): string | Element {
     if (isElement(element, "object")) {
         return element.data;
     }
-    if (isElement(element, "data")) {
-        return element.value;
-    }
-    if (isElement(element, "meter")) {
-        return element.value.toString();
+    if (isElement(element, "data") || isElement(element, "meter")) {
+        return element.getAttribute("value") || "";
     }
     if (isElement(element, "time")) {
-        return element.dateTime;
+        if (element.hasAttribute("datetime")) {
+            return element.getAttribute("datetime") || "";
+        }
+        return element.textContent || "";
     }
     return element.textContent || "";
 }

@@ -30,14 +30,16 @@ export function reverseCompareOrder(a: Element, b: Element): 1 | -1 | 0 {
 export function compareOrder(a: Element, b: Element): 1 | -1 | 0 {
   const posCompare = a.compareDocumentPosition(b);
 
-  if (posCompare & 4 || posCompare & 16) {
+  if (posCompare & 1) {
+    throw new Error("Cannot sort the given nodes.");
+  } else if (posCompare & 4 || posCompare & 16) {
     // a < b
     return -1;
   } else if (posCompare & 2 || posCompare & 8) {
     // a > b
     return 1;
-  } else if (posCompare & 1 || posCompare & 32) {
-    throw "Cannot sort the given nodes.";
+  } else if (posCompare & 32) {
+    throw new Error("Cannot sort the given nodes.");
   } else {
     return 0;
   }
