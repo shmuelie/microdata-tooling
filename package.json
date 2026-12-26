@@ -7,6 +7,11 @@
         "url": "https://github.com/shmuelie/microdata-tooling/issues"
     },
     "description": "Provides tooling to help using micro data from TypeScript/JavaScript.",
+    "files": [
+        "dist/*.min.js",
+        "dist/*.min.js.map",
+        "dist/*.d.ts"
+    ],
     "devDependencies": {
         "@types/mocha": "10.0.10",
         "gulp": "5.0.1",
@@ -29,7 +34,7 @@
     "private": false,
     "repository": {
         "type": "git",
-        "url": "https://github.com/shmuelie/microdata-tooling.git"
+        "url": "git+https://github.com/shmuelie/microdata-tooling.git"
     },
     "scripts": {
         "build": "gulp build",
