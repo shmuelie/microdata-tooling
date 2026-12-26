@@ -1,7 +1,14 @@
 import assert from 'assert'
 import JSDOM from 'jsdom'
 import { apply, jsonify, parse } from '../dist/index.js'
+import { compareOrder } from '../dist/sort-nodes.js'
 import fs from 'fs/promises'
+
+function fromHtml(html) {
+    return new JSDOM.JSDOM(html, {
+        url: "https://blog.example.com/progress-report"
+    });
+}
 
 async function getDocument(path) {
     const dom = await getDOM(path);
@@ -40,5 +47,118 @@ suite("microdata-tooling", function () {
         apply(data, dom.window.document.body);
         const expected = await getDOM("test/applyExpected.htm");
         assert.strictEqual(dom.serialize(), expected.serialize());
+    });
+
+    test("compareOrder throws Error for disconnected nodes", function () {
+        const doc = fromHtml("<div></div>").window.document;
+        const a = doc.createElement("span");
+        const b = doc.createElement("span");
+        assert.throws(() => compareOrder(a, b), Error);
+    });
+
+    test("jsonify resolves external itemref and non-CSS-identifier IDs", function () {
+        const doc = fromHtml(`<!DOCTYPE html>
+            <span id="123" itemprop="name">Alice</span>
+            <span id="a:b.c" itemprop="jobTitle">Engineer</span>
+            <div itemscope itemtype="https://schema.org/Person" itemref="  123\t\na:b.c  "></div>
+        `).window.document;
+        const item = doc.querySelector("div");
+        assert.deepStrictEqual(jsonify([item]), {
+            items: [{
+                type: ["https://schema.org/Person"],
+                properties: {
+                    name: ["Alice"],
+                    jobTitle: ["Engineer"]
+                }
+            }]
+        });
+    });
+
+    test("jsonify splits multi-token itemprop, itemtype whitespace, and handles Object.prototype names", function () {
+        const doc = fromHtml(`<!DOCTYPE html>
+            <div itemscope itemtype="  https://schema.org/Thing \t https://schema.org/CreativeWork  ">
+                <span itemprop="name  alternateName\nname">Title</span>
+                <span itemprop="toString constructor">proto-safe</span>
+            </div>
+        `).window.document;
+        const item = doc.querySelector("div");
+        assert.deepStrictEqual(jsonify([item]), {
+            items: [{
+                type: ["https://schema.org/Thing", "https://schema.org/CreativeWork"],
+                properties: {
+                    name: ["Title"],
+                    alternateName: ["Title"],
+                    toString: ["proto-safe"],
+                    constructor: ["proto-safe"]
+                }
+            }]
+        });
+    });
+
+    test("jsonify allows DAG itemref reuse while reporting true cycles as ERROR", function () {
+        const doc = fromHtml(`<!DOCTYPE html>
+            <div id="shared" itemprop="author" itemscope itemtype="https://schema.org/Person">
+                <span itemprop="name">Ada</span>
+            </div>
+            <div id="root" itemscope itemtype="https://schema.org/Blog">
+                <div itemprop="post" itemscope itemtype="https://schema.org/BlogPosting" itemref="shared"></div>
+                <div itemprop="post" itemscope itemtype="https://schema.org/BlogPosting" itemref="shared"></div>
+            </div>
+            <div id="cycle" itemscope itemtype="https://schema.org/Thing">
+                <div id="cycle-b" itemprop="next" itemscope itemtype="https://schema.org/Thing" itemref="cycle-c"></div>
+            </div>
+            <div id="cycle-c">
+                <div itemprop="back" itemscope itemtype="https://schema.org/Thing" itemref="cycle-b"></div>
+            </div>
+        `).window.document;
+        assert.deepStrictEqual(jsonify([doc.getElementById("root")]), {
+            items: [{
+                type: ["https://schema.org/Blog"],
+                properties: {
+                    post: [
+                        {
+                            type: ["https://schema.org/BlogPosting"],
+                            properties: {
+                                author: [{ type: ["https://schema.org/Person"], properties: { name: ["Ada"] } }]
+                            }
+                        },
+                        {
+                            type: ["https://schema.org/BlogPosting"],
+                            properties: {
+                                author: [{ type: ["https://schema.org/Person"], properties: { name: ["Ada"] } }]
+                            }
+                        }
+                    ]
+                }
+            }]
+        });
+        const cycleResult = jsonify([doc.getElementById("cycle")]);
+        assert.strictEqual(cycleResult.items[0].properties.next[0].properties.back[0].properties.next[0], "ERROR");
+    });
+
+    test("jsonify follows WHATWG value rules for <time>, <meter>, and <data>", function () {
+        const doc = fromHtml(`<!DOCTYPE html>
+            <div itemscope itemtype="https://schema.org/Thing">
+                <time itemprop="tWithAttr" datetime="2020-01-01">Jan 1</time>
+                <time itemprop="tWithoutAttr">2020-01-02</time>
+                <meter itemprop="mWithAttr" value="0.75" min="0" max="1">75%</meter>
+                <meter itemprop="mWithoutAttr">none</meter>
+                <data itemprop="dWithAttr" value="42">forty-two</data>
+                <data itemprop="dWithoutAttr">empty</data>
+            </div>
+        `).window.document;
+        assert.deepStrictEqual(jsonify([doc.querySelector("div")]), {
+            items: [{
+                type: ["https://schema.org/Thing"],
+                properties: {
+                    tWithAttr: ["2020-01-01"],
+                    tWithoutAttr: ["2020-01-02"],
+                    mWithAttr: ["0.75"],
+                    mWithoutAttr: [""],
+                    dWithAttr: ["42"],
+                    dWithoutAttr: [""]
+                }
+            }]
+        });
     });
 })

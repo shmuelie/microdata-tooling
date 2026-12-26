@@ -38,3 +38,25 @@ export function isElement<T extends keyof HTMLElementTagNameMap>(element: Elemen
 export function pushMany<T>(arr: T[], items: T[]): void {
     arr.push.apply(arr, items);
 }
+
+/**
+ * Split a space-separated HTML attribute value into unique non-empty tokens
+ * using WHATWG ASCII whitespace.
+ *
+ * @param value - The attribute value to split.
+ * @returns Unique non-empty tokens in order of first appearance.
+ *
+ * @internal
+ */
+export function splitTokens(value: string | null): string[] {
+    if (!value) {
+        return [];
+    }
+    const tokens: string[] = [];
+    for (const token of value.split(/[\t\n\f\r ]+/)) {
+        if (token.length > 0 && tokens.indexOf(token) === -1) {
+            tokens.push(token);
+        }
+    }
+    return tokens;
+}
