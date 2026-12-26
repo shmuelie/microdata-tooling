@@ -39,6 +39,6 @@ suite("microdata-tooling", function () {
         const data = await parseJsonFile("test/apply.json");
         apply(data, dom.window.document.body);
         const expected = await getDOM("test/applyExpected.htm");
-        await fs.writeFile("test/applyExpected.htm", dom.serialize());
+        assert.strictEqual(dom.serialize(), expected.serialize());
     });
 })
