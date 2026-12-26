@@ -1,6 +1,6 @@
 import assert from 'assert'
 import JSDOM from 'jsdom'
-import { apply, jsonify, parse } from '../dist/index.js'
+import { apply, jsonify, MultiTypeError, NoTypeError, parse } from '../dist/index.js'
 import { compareOrder } from '../dist/sort-nodes.js'
 import fs from 'fs/promises'
 
@@ -160,5 +160,48 @@ suite("microdata-tooling", function () {
                 }
             }]
         });
+    });
+
+    test("parse preserves document order and finds nested independent top-level items", function () {
+        const doc = fromHtml(`<!DOCTYPE html>
+            <article itemscope itemtype="https://schema.org/Article">
+                <span itemprop="headline">First</span>
+                <aside itemscope itemtype="https://schema.org/Organization">
+                    <span itemprop="name">Nested Top-Level</span>
+                </aside>
+            </article>
+            <article itemscope itemtype="https://schema.org/Article">
+                <span itemprop="headline">Second</span>
+            </article>
+        `).window.document;
+        assert.deepStrictEqual(parse(doc.body), [
+            { "@type": "https://schema.org/Article", headline: "First" },
+            { "@type": "https://schema.org/Organization", name: "Nested Top-Level" },
+            { "@type": "https://schema.org/Article", headline: "Second" }
+        ]);
+    });
+
+    test("parse enforces NoTypeError/MultiTypeError for top-level items and omits skipped single-value properties", function () {
+        const noTypeDoc = fromHtml(`<!DOCTYPE html>
+            <div itemscope><span itemprop="name">Typeless</span></div>
+        `).window.document;
+        assert.throws(() => parse(noTypeDoc.body), NoTypeError);
+        assert.deepStrictEqual(parse(noTypeDoc.body, { skipOnNoType: true }), []);
+
+        const multiTypeDoc = fromHtml(`<!DOCTYPE html>
+            <div itemscope itemtype="https://schema.org/Thing https://schema.org/CreativeWork"></div>
+        `).window.document;
+        assert.throws(() => parse(multiTypeDoc.body), MultiTypeError);
+        assert.deepStrictEqual(parse(multiTypeDoc.body, { skipOnMultiType: true }), []);
+
+        const nestedSkipDoc = fromHtml(`<!DOCTYPE html>
+            <div itemscope itemtype="https://schema.org/Person">
+                <span itemprop="name">Alice</span>
+                <span itemprop="address" itemscope><span itemprop="streetAddress">123 Main</span></span>
+            </div>
+        `).window.document;
+        const parsed = parse(nestedSkipDoc.body, { skipOnNoType: true });
+        assert.deepStrictEqual(parsed, [{ "@type": "https://schema.org/Person", name: "Alice" }]);
+        assert.strictEqual("address" in parsed[0], false);
     });
 })

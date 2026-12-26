@@ -1,5 +1,4 @@
 import { Thing } from './schema-simple.js'
-import {pushMany} from './utils.js'
 import {jsonify, MicroJsonThing} from './jsonify.js'
 import { MultiTypeError, NoTypeError } from './errors.js'
 
@@ -67,14 +66,21 @@ function parseMicroJsonThing(item: MicroJsonThing, options: ParseOptions): Thing
         thing["identifier"] = item.id;
     }
     for (const propertyName in item.properties) {
+        if (!Object.prototype.hasOwnProperty.call(item.properties, propertyName)) {
+            continue;
+        }
         const propertyValues = item.properties[propertyName];
         switch (propertyValues.length) {
             case 0:
                 break;
-            case 1:
-                thing[propertyName] = getThing(propertyValues[0], options);
+            case 1: {
+                const subThing = getThing(propertyValues[0], options);
+                if (subThing !== null) {
+                    thing[propertyName] = subThing;
+                }
                 break;
-            default:
+            }
+            default: {
                 const arr: Thing[] = [];
                 for (const propertyValue of propertyValues) {
                     const subThing = getThing(propertyValue, options);
@@ -84,6 +90,7 @@ function parseMicroJsonThing(item: MicroJsonThing, options: ParseOptions): Thing
                 }
                 thing[propertyName] = arr;
                 break;
+            }
         }
     }
     return thing;
@@ -99,23 +106,20 @@ function getThing(propertyValue: string | MicroJsonThing, options: ParseOptions)
  * @see {@link https://html.spec.whatwg.org/multipage/microdata.html#top-level-microdata-items}
  */
 function findTopLevel(element: Element): Element[] {
-    if (isTopLevel(element)) {
-        return [element];
-    }
-    const result:Element[] = [];
-    const pending:Element[] = [];
-    pushMany(pending, Array.from(element.children));
+    const result: Element[] = [];
+    const pending: Element[] = [element];
     while (pending.length > 0) {
         const current = pending.pop() as Element;
         if (isTopLevel(current)) {
             result.push(current);
-        } else {
-            pushMany(pending, Array.from(current.children));
+        }
+        for (let i = current.children.length - 1; i >= 0; i--) {
+            pending.push(current.children[i]);
         }
     }
     return result;
 }
 
 function isTopLevel(element: Element): boolean {
-    return element.hasAttribute("itemscope") && element.hasAttribute("itemtype") && !element.hasAttribute("itemprop");
+    return element.hasAttribute("itemscope") && !element.hasAttribute("itemprop");
 }
