@@ -204,4 +204,69 @@ suite("microdata-tooling", function () {
         assert.deepStrictEqual(parsed, [{ "@type": "https://schema.org/Person", name: "Alice" }]);
         assert.strictEqual("address" in parsed[0], false);
     });
+
+    test("apply handles URL @type templates, multi-token itemprop, duplicate targets, and itemscope isolation", function () {
+        const doc = fromHtml(`<!DOCTYPE html>
+            <article itemscope itemtype="https://schema.org/BlogPosting">
+                <span itemprop="author" itemscope itemtype="https://schema.org/Person">
+                    <span id="author-name" itemprop="name">Original Author</span>
+                </span>
+                <h1 id="title-1" itemprop="headline name"></h1>
+                <p id="title-2" itemprop="name"></p>
+                <span id="url-prop" itemprop="https://example.com/customProp"></span>
+                <section itemprop="comment">
+                    <template data-type="https://schema.org/Comment">
+                        <div itemscope itemtype="https://schema.org/Comment"><span itemprop="text"></span></div>
+                    </template>
+                </section>
+            </article>
+        `).window.document;
+
+        apply({
+            "@type": "https://schema.org/BlogPosting",
+            name: "Post Title",
+            "https://example.com/customProp": "Custom Value",
+            comment: [
+                { "@type": "https://schema.org/Comment", text: "Hello" }
+            ]
+        }, doc.body);
+
+        assert.strictEqual(doc.getElementById("author-name").textContent, "Original Author");
+        assert.strictEqual(doc.getElementById("title-1").textContent, "Post Title");
+        assert.strictEqual(doc.getElementById("title-2").textContent, "Post Title");
+        assert.strictEqual(doc.getElementById("url-prop").textContent, "Custom Value");
+        assert.strictEqual(doc.querySelector("section div span[itemprop=text]").textContent, "Hello");
+    });
+
+    test("apply preserves float <meter> values, writes textContent in formatters, and guards typeHelpers", function () {
+        const doc = fromHtml(`<!DOCTYPE html>
+            <div itemscope itemtype="toString">
+                <meter id="m" itemprop="rating" min="0" max="1"></meter>
+                <a id="a" itemprop="url" data-label="Visit"></a>
+                <time id="t" itemprop="date" data-prefix="On "></time>
+                <data id="d" itemprop="code" data-unit="px"></data>
+            </div>
+        `).window.document;
+
+        apply({
+            "@type": "toString",
+            rating: "0.75",
+            url: "https://example.com/",
+            date: "2026-12-26",
+            code: "42"
+        }, doc.body, {
+            linkFormatter: (_data, ds) => ds.label,
+            timeFormatter: (data, ds) => ds.prefix + data,
+            dataFormatter: (data, ds) => data + ds.unit,
+            typeHelpers: {}
+        });
+
+        assert.strictEqual(doc.getElementById("m").value, 0.75);
+        assert.strictEqual(doc.getElementById("a").href, "https://example.com/");
+        assert.strictEqual(doc.getElementById("a").textContent, "Visit");
+        assert.strictEqual(doc.getElementById("t").dateTime, "2026-12-26");
+        assert.strictEqual(doc.getElementById("t").textContent, "On 2026-12-26");
+        assert.strictEqual(doc.getElementById("d").value, "42");
+        assert.strictEqual(doc.getElementById("d").textContent, "42px");
+    });
 })

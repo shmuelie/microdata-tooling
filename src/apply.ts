@@ -1,4 +1,4 @@
-import {isArray, isElement} from './utils.js'
+import {isArray, isElement, splitTokens} from './utils.js'
 import {Thing} from './schema-simple.js'
 
 /**
@@ -60,8 +60,64 @@ export interface ApplyOptions {
  * @returns The value of the named property if it exists; otherwise, null.
  */
 function getProperty<T>(obj: any, propertyName: string): T | null {
-    if (propertyName in obj) {
+    if (Object.prototype.hasOwnProperty.call(obj, propertyName) && obj[propertyName] !== undefined) {
         return obj[propertyName] as T;
+    }
+    return null;
+}
+
+function findScopeRoot(root: HTMLElement): HTMLElement {
+    if (root.hasAttribute("itemscope")) {
+        return root;
+    }
+    const pending: Element[] = [];
+    for (let i = root.children.length - 1; i >= 0; i--) {
+        pending.push(root.children[i]);
+    }
+    let firstScope: HTMLElement | null = null;
+    while (pending.length > 0) {
+        const current = pending.pop() as Element;
+        if (current.hasAttribute("itemprop")) {
+            return root;
+        }
+        if (current.hasAttribute("itemscope")) {
+            if (firstScope === null) {
+                firstScope = current as HTMLElement;
+            }
+        } else {
+            for (let i = current.children.length - 1; i >= 0; i--) {
+                pending.push(current.children[i]);
+            }
+        }
+    }
+    return firstScope || root;
+}
+
+function findPropertyElements(scopeRoot: HTMLElement, propertyName: string): HTMLElement[] {
+    const results: HTMLElement[] = [];
+    const pending: Element[] = [];
+    for (let i = scopeRoot.children.length - 1; i >= 0; i--) {
+        pending.push(scopeRoot.children[i]);
+    }
+    while (pending.length > 0) {
+        const current = pending.pop() as Element;
+        if (current.hasAttribute("itemprop") && splitTokens(current.getAttribute("itemprop")).indexOf(propertyName) !== -1) {
+            results.push(current as HTMLElement);
+        }
+        if (!current.hasAttribute("itemscope")) {
+            for (let i = current.children.length - 1; i >= 0; i--) {
+                pending.push(current.children[i]);
+            }
+        }
+    }
+    return results;
+}
+
+function findTemplate(element: HTMLElement, dataType: string): HTMLTemplateElement | null {
+    for (const tmpl of Array.from(element.getElementsByTagName("template"))) {
+        if (tmpl.dataset.type === dataType) {
+            return tmpl;
+        }
     }
     return null;
 }
@@ -89,14 +145,16 @@ export function apply(data: Thing, element: HTMLElement, options: ApplyOptions =
         applyAsString(data, element, options);
     } else if (isArray<Thing>(data)) {
         applyAsArray(data, element, options);
-    } else if (options.typeHelpers && data["@type"] in options.typeHelpers && options.typeHelpers[data["@type"]](data, element)) {
+    } else if (options.typeHelpers && Object.prototype.hasOwnProperty.call(options.typeHelpers, data["@type"]) && options.typeHelpers[data["@type"]](data, element)) {
         return;
     } else {
+        const scopeRoot = findScopeRoot(element);
         for (const propertyName of Object.keys(data).filter(pn => !pn.startsWith("@"))) {
             const propertyValue = getProperty<Thing>(data, propertyName);
-            const elementProperty = element.querySelector<HTMLElement>("*[itemprop=" + propertyName + "]");
-            if (elementProperty !== null && propertyValue !== null) {
-                apply(propertyValue, elementProperty, options);
+            if (propertyValue !== null) {
+                for (const elementProperty of findPropertyElements(scopeRoot, propertyName)) {
+                    apply(propertyValue, elementProperty, options);
+                }
             }
         }
     }
@@ -129,7 +187,7 @@ function applyAsString(data: string, element: HTMLElement, options: ApplyOptions
         if (options.linkFormatter && isElement(element, "a")) {
             const text = options.linkFormatter(data, element.dataset);
             if (text) {
-                element.innerText = text;
+                element.textContent = text;
             }
         }
     } else if (isElement(element, "object")) {
@@ -137,14 +195,14 @@ function applyAsString(data: string, element: HTMLElement, options: ApplyOptions
     } else if (isElement(element, "data")) {
         element.value = data;
         if (options.dataFormatter) {
-            element.innerText = options.dataFormatter(data, element.dataset);
+            element.textContent = options.dataFormatter(data, element.dataset);
         }
     } else if (isElement(element, "meter")) {
-        element.value = parseInt(data);
+        element.value = parseFloat(data);
     } else if (isElement(element, "time")) {
         element.dateTime = data;
         if (options.timeFormatter) {
-            element.innerText = options.timeFormatter(data, element.dataset);
+            element.textContent = options.timeFormatter(data, element.dataset);
         }
     } else {
         element.textContent = data;
@@ -153,7 +211,8 @@ function applyAsString(data: string, element: HTMLElement, options: ApplyOptions
 
 function applyAsArray(data: Thing[], element: HTMLElement, options: ApplyOptions): void {
     for (const item of data) {
-        const tmpl = (typeof item === "string") ? element.querySelector<HTMLTemplateElement>("template[data-type=Text]") : element.querySelector<HTMLTemplateElement>("template[data-type=" + item["@type"] + "]");
+        const dataType = (typeof item === "string") ? "Text" : item["@type"];
+        const tmpl = findTemplate(element, dataType);
         if (tmpl && tmpl.content.firstElementChild) {
             const clone = tmpl.content.firstElementChild.cloneNode(true) as HTMLElement;
             apply(item, clone, options);
