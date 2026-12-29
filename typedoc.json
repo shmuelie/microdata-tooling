@@ -1,0 +1,21 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": [
+    "src/index.ts"
+  ],
+  "plugin": [
+    "typedoc-plugin-markdown"
+  ],
+  "out": "docs/api",
+  "cleanOutputDir": true,
+  "readme": "none",
+  "entryFileName": "index.md",
+  "fileExtension": ".md",
+  "hideBreadcrumbs": true,
+  "hidePageHeader": true,
+  "useCodeBlocks": true,
+  "sanitizeComments": true,
+  "excludeExternals": true,
+  "excludePrivate": true,
+  "excludeInternal": true
+}

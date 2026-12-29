@@ -1,0 +1,64 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
+  "build": {
+    "content": [
+      {
+        "files": [
+          "**/*.md",
+          "**/toc.yml"
+        ],
+        "exclude": [
+          "_site/**"
+        ]
+      }
+    ],
+    "resource": [
+      {
+        "src": "../assets",
+        "files": [
+          "logo.svg",
+          "favicon.svg",
+          "favicon.ico",
+          "apple-touch-icon.png",
+          "social-preview.png"
+        ],
+        "dest": "images"
+      },
+      {
+        "files": [
+          "robots.txt"
+        ]
+      }
+    ],
+    "sitemap": {
+      "baseUrl": "https://shmuelie.github.io/microdata-tooling/",
+      "priority": 0.5,
+      "changefreq": "weekly"
+    },
+    "output": "_site",
+    "template": [
+      "default",
+      "modern",
+      "template"
+    ],
+    "globalMetadata": {
+      "_appName": "microdata-tooling",
+      "_appTitle": "microdata-tooling",
+      "_appLogoPath": "images/logo.svg",
+      "_appFaviconPath": "images/favicon.ico",
+      "_appFooter": "MIT License · Shmueli Englard · <a href=\"https://github.com/shmuelie/microdata-tooling\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a> · <a href=\"https://www.npmjs.com/package/microdata-tooling\" target=\"_blank\" rel=\"noopener noreferrer\">npm</a>",
+      "_siteBaseUrl": "https://shmuelie.github.io/microdata-tooling/",
+      "_defaultDescription": "Zero-dependency TypeScript ESM library for reading, parsing, and applying WHATWG HTML Microdata on DOM trees.",
+      "_socialImagePath": "images/social-preview.png",
+      "_socialImageAlt": "microdata-tooling — Zero-dependency TypeScript ESM library for WHATWG HTML Microdata",
+      "_enableSearch": true,
+      "_enableNewTab": true,
+      "_disableContribution": false,
+      "_gitContribute": {
+        "repo": "https://github.com/shmuelie/microdata-tooling",
+        "branch": "master"
+      },
+      "_gitUrlPattern": "github"
+    }
+  }
+}

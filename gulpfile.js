@@ -6,7 +6,6 @@ import { execFile } from 'child_process'
 import { createRequire } from 'module'
 import { promisify } from 'util'
 import { minify as terserMinify } from 'terser'
-import * as typedoc from 'typedoc'
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -68,22 +67,6 @@ async function runNodeBin(binSpec, args) {
         throw err;
     }
 }
-
-gulp.task("docs", async function () {
-    const app = await typedoc.Application.bootstrap({
-        entryPoints: ["src/index.ts"],
-        out: "docs",
-        excludeExternals: true,
-        excludePrivate: true,
-        excludeInternal: true,
-        cleanOutputDir: true
-    });
-    const project = await app.convert();
-    if (!project) {
-        throw new Error("TypeDoc failed to convert project.");
-    }
-    await app.generateOutputs(project);
-});
 
 gulp.task("ts-build", async function () {
     await runNodeBin("typescript/bin/tsc", ["-p", "tsconfig.json"]);

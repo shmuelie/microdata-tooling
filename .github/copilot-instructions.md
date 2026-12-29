@@ -16,7 +16,11 @@ pnpm run build
 # Run individual Gulp tasks
 pnpm exec gulp ts-build   # Compile src/*.ts to dist/*.js, .js.map, .d.ts
 pnpm exec gulp minify     # Rewrite local imports to unpkg URLs and emit dist/*.min.js
-pnpm exec gulp docs       # Regenerate TypeDoc HTML in docs/ from src/index.ts
+
+# Generate API docs (TypeDoc Markdown -> docs/api/) and build DocFX site
+dotnet tool restore
+pnpm run docs:api
+pnpm run docs:build
 
 # Run all tests (requires dist/index.js to be built first)
 pnpm test
@@ -43,7 +47,7 @@ The library is organized as a pipeline around the HTML Microdata spec and export
 ## Key Conventions
 
 - **Flat `src/` layout and explicit `.js` import specifiers**: Keep all TypeScript source files directly under `src/` and always import sibling modules with `.js` extensions (e.g., `import { Thing } from './schema-simple.js'`). Both `tsconfig.json` (`"include": ["src/*.ts"]`) and `gulpfile.js` (`fsa.readdir("src/")` building `importMappings["./" + name + ".js"]`) depend on this layout.
-- **CDN import rewriting on minify**: `gulpfile.js`'s `minify` task rewrites `./<module>.js` imports to `https://unpkg.com/microdata-tooling@<package.json version>/dist/<module>.min.js`. `package.json`'s `"files"` field publishes only `dist/*.min.js`, `dist/*.min.js.map`, and `dist/*.d.ts`. After changing `package.json`'s `version`, rebuild (`pnpm run build`) and regenerate `docs/` (`pnpm exec gulp docs`).
-- **Build artifacts vs. committed docs**: `dist/` is gitignored; `docs/` is committed and generated from TSDoc comments starting at `src/index.ts`. Mark non-public exports with `@internal` to keep them out of published types and `docs/`.
+- **CDN import rewriting on minify**: `gulpfile.js`'s `minify` task rewrites `./<module>.js` imports to `https://unpkg.com/microdata-tooling@<package.json version>/dist/<module>.min.js`. `package.json`'s `"files"` field publishes only `dist/*.min.js`, `dist/*.min.js.map`, and `dist/*.d.ts`. After changing `package.json`'s `version`, rebuild (`pnpm run build`).
+- **Build artifacts vs. documentation site**: `dist/`, `docs/api/`, and `docs/_site/` are gitignored. Conceptual guides live under `docs/` and are built together with ephemeral TypeDoc Markdown API docs via `pnpm run docs:build` (`--warningsAsErrors`) and `.github/workflows/pages.yml`. Mark non-public exports with `@internal` to keep them out of published types and generated API docs.
 - **Keep element-value handling symmetric**: `getElementValue()` in `src/jsonify.ts` and `applyAsString()` in `src/apply.ts` mirror each other for HTML microdata value elements (`meta`, media elements, `a`/`area`/`link`, `object`, `data`, `meter`, `time`, and text fallback). Update both when changing element extraction or assignment rules.
 - **Browser-first DOM code & JSDOM tests**: Avoid Node-only APIs in `src/`. Tests in `test/index.js` use Mocha's `tdd` interface (`suite`/`test`, configured in `.mocharc.json`), import from `../dist/index.js` (so build before testing), and load HTML fixtures via `JSDOM.fromFile` with an explicit `url` so relative `href`/`src` attributes resolve.

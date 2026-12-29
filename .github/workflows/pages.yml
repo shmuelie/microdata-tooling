@@ -1,0 +1,234 @@
+name: Deploy documentation
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'docs/**'
+      - 'assets/**'
+      - 'src/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'tsconfig.json'
+      - 'typedoc.json'
+      - 'scripts/generate-api-toc.mjs'
+      - '.config/dotnet-tools.json'
+      - '.github/workflows/pages.yml'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'docs/**'
+      - 'assets/**'
+      - 'src/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'tsconfig.json'
+      - 'typedoc.json'
+      - 'scripts/generate-api-toc.mjs'
+      - '.config/dotnet-tools.json'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-pr:
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-docfx-${{ hashFiles('.config/dotnet-tools.json') }}
+          restore-keys: |
+            ${{ runner.os }}-docfx-
+      - name: Restore DocFX tool
+        run: dotnet tool restore
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: '9'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Install npm dependencies and generate TypeDoc Markdown
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run docs:api
+      - name: Build DocFX site
+        run: dotnet docfx docs/docfx.json --warningsAsErrors
+      - name: Verify generated site assets and metadata
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          $baseUrl = 'https://shmuelie.github.io/microdata-tooling'
+          $appTitle = 'microdata-tooling'
+          foreach ($asset in @(
+              'docs/_site/index.html',
+              'docs/_site/api/index.html',
+              'docs/_site/sitemap.xml',
+              'docs/_site/robots.txt',
+              'docs/_site/public/main.css',
+              'docs/_site/public/main.js',
+              'docs/_site/public/share.js',
+              'docs/_site/images/logo.svg',
+              'docs/_site/images/favicon.svg',
+              'docs/_site/images/favicon.ico',
+              'docs/_site/images/apple-touch-icon.png',
+              'docs/_site/images/social-preview.png'
+          )) {
+              if (-not (Test-Path -LiteralPath $asset)) {
+                  throw "Missing expected DocFX output asset: $asset"
+              }
+          }
+          $indexHtml = Get-Content -LiteralPath 'docs/_site/index.html' -Raw
+          if (-not $indexHtml.Contains("<title>$appTitle</title>")) {
+              throw "Expected deduplicated home title '<title>$appTitle</title>' in docs/_site/index.html."
+          }
+          $descCount = ([regex]::Matches($indexHtml, '<meta name="description"')).Count
+          if ($descCount -ne 1) {
+              throw "Expected exactly 1 <meta name=`"description`"> tag in docs/_site/index.html, found $descCount."
+          }
+          foreach ($needle in @(
+              "<link rel=`"canonical`" href=`"$baseUrl/`">",
+              'property="og:type" content="website"',
+              'property="og:title"',
+              'property="og:description"',
+              "property=`"og:url`" content=`"$baseUrl/`"",
+              "property=`"og:image`" content=`"$baseUrl/images/social-preview.png`"",
+              'property="og:image:type" content="image/png"',
+              'name="twitter:card" content="summary_large_image"',
+              "name=`"twitter:image`" content=`"$baseUrl/images/social-preview.png`"",
+              'images/logo.svg',
+              'images/favicon.ico',
+              'images/favicon.svg',
+              'images/apple-touch-icon.png',
+              'public/share.js'
+          )) {
+              if (-not $indexHtml.Contains($needle)) {
+                  throw "Missing expected metadata or asset reference in docs/_site/index.html: $needle"
+              }
+          }
+
+  build:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-docfx-${{ hashFiles('.config/dotnet-tools.json') }}
+          restore-keys: |
+            ${{ runner.os }}-docfx-
+      - name: Restore DocFX tool
+        run: dotnet tool restore
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: '9'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Install npm dependencies and generate TypeDoc Markdown
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run docs:api
+      - name: Build DocFX site
+        run: dotnet docfx docs/docfx.json --warningsAsErrors
+      - name: Verify generated site assets and metadata
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          $baseUrl = 'https://shmuelie.github.io/microdata-tooling'
+          $appTitle = 'microdata-tooling'
+          foreach ($asset in @(
+              'docs/_site/index.html',
+              'docs/_site/api/index.html',
+              'docs/_site/sitemap.xml',
+              'docs/_site/robots.txt',
+              'docs/_site/public/main.css',
+              'docs/_site/public/main.js',
+              'docs/_site/public/share.js',
+              'docs/_site/images/logo.svg',
+              'docs/_site/images/favicon.svg',
+              'docs/_site/images/favicon.ico',
+              'docs/_site/images/apple-touch-icon.png',
+              'docs/_site/images/social-preview.png'
+          )) {
+              if (-not (Test-Path -LiteralPath $asset)) {
+                  throw "Missing expected DocFX output asset: $asset"
+              }
+          }
+          $indexHtml = Get-Content -LiteralPath 'docs/_site/index.html' -Raw
+          if (-not $indexHtml.Contains("<title>$appTitle</title>")) {
+              throw "Expected deduplicated home title '<title>$appTitle</title>' in docs/_site/index.html."
+          }
+          $descCount = ([regex]::Matches($indexHtml, '<meta name="description"')).Count
+          if ($descCount -ne 1) {
+              throw "Expected exactly 1 <meta name=`"description`"> tag in docs/_site/index.html, found $descCount."
+          }
+          foreach ($needle in @(
+              "<link rel=`"canonical`" href=`"$baseUrl/`">",
+              'property="og:type" content="website"',
+              'property="og:title"',
+              'property="og:description"',
+              "property=`"og:url`" content=`"$baseUrl/`"",
+              "property=`"og:image`" content=`"$baseUrl/images/social-preview.png`"",
+              'property="og:image:type" content="image/png"',
+              'name="twitter:card" content="summary_large_image"',
+              "name=`"twitter:image`" content=`"$baseUrl/images/social-preview.png`"",
+              'images/logo.svg',
+              'images/favicon.ico',
+              'images/favicon.svg',
+              'images/apple-touch-icon.png',
+              'public/share.js'
+          )) {
+              if (-not $indexHtml.Contains($needle)) {
+                  throw "Missing expected metadata or asset reference in docs/_site/index.html: $needle"
+              }
+          }
+      - name: Configure Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+        with:
+          enablement: true
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: docs/_site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

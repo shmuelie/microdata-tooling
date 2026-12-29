@@ -106,3 +106,6 @@ dist
 .vs/
 .vscode/
 dist/
+_site/
+docs/_site/
+docs/api/
